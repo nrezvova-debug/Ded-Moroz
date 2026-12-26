@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Радар Деда Мороза</title>
+<meta name="claude:search" content="Радар Деда Мороза: карта мира, на которой 31 декабря можно следить за полётом Деда Мороза с подарками по всем континентам, наподобие санта-трекера. Есть обратный отсчёт, выбор города и пробный полёт.">
+<link href="https://fonts.googleapis.com/css2?family=Ruslan+Display&family=Nunito:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#e8f4fd;--panel:#fff;--text:#102a52;--red:#c4222f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#081733;--panel:#122650;--text:#e4f2ff;--red:#ff6a73}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#081733;--panel:#122650;--text:#e4f2ff;--red:#ff6a73}
+body{margin:0;background:var(--bg);color:var(--text);font:500 16px/1.45 Nunito,system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:16px}
+h1{font:400 clamp(30px,7vw,54px)/1.1 "Ruslan Display",serif;color:var(--red);margin:4px 0 10px;text-align:center}
+#status{text-align:center;font-weight:800;font-size:clamp(18px,3.6vw,24px);margin:0 0 12px;min-height:2.9em}
+canvas{display:block;width:100%;aspect-ratio:2/1;border-radius:16px;background:#0b2250;border:3px solid #9fd0f5;box-sizing:border-box}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;justify-content:center}
+.box{background:var(--panel);border-radius:12px;padding:10px 14px;flex:1 1 140px}
+.box b{display:block;font-size:21px;font-variant-numeric:tabular-nums}
+button,select,input{font:800 16px Nunito,system-ui,sans-serif;border-radius:10px;padding:10px 14px;border:2px solid var(--red);background:var(--panel);color:var(--text)}
+button{background:#c4222f;color:#fff;cursor:pointer}
+label{display:flex;gap:6px;align-items:center}input{width:9em}
+ol{list-style:none;padding:0;columns:2 280px}
+li{display:flex;justify-content:space-between;gap:8px;padding:5px 8px;break-inside:avoid;border-radius:8px}
+li.done{opacity:.55}li.done span:first-child::before{content:"🎁 "}
+li.next{background:var(--panel);font-weight:800;color:var(--red)}
+li.mine{outline:2px solid var(--red);font-weight:800}li.mine span:last-child::after{content:" ⭐ мой город"}
+h2{font:400 26px "Ruslan Display",serif;margin:22px 0 4px;text-align:center}
+</style>
+</head>
+<body>
+<main>
+<h1>Радар Деда Мороза</h1>
+<p id="status" aria-live="polite"></p>
+<canvas id="map" role="img" aria-label="Карта полёта Деда Мороза"></canvas>
+<div class="row">
+<button id="demo">Пробный полёт</button>
+<button id="zoom">Показать крупно</button>
+<label>Имя <input id="name" placeholder="ребёнка"></label>
+<label>Мой город <select id="city"></select></label>
+</div>
+<div class="row">
+<div class="box">Подарков доставлено<b id="gifts"></b></div>
+<div class="box">Скорость тройки<b id="speed"></b></div>
+<div class="box">Сейчас над<b id="over"></b></div>
+<div class="box">До моего города<b id="eta"></b></div>
+</div>
+<h2>Маршрут</h2>
+<p style="text-align:center;margin:0">Время указано по вашим часам.</p>
+<ol id="list"></ol>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/3.5.17/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/1.6.9/topojson.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/datamaps/0.5.9/datamaps.world.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+// [город, где, широта, долгота, час прибытия по UTC от 00:00 31 декабря, мой город?]
+const S=[
+["Великий Устюг","Россия",60.76,46.3,9],
+["Киритимати","Океания",1.9,-157.4,10],
+["Окленд","Океания",-36.8,174.8,11],
+["Сидней","Австралия",-33.9,151.2,13],
+["Владивосток","Азия",43.1,131.9,14],
+["Токио","Азия",35.7,139.7,15],
+["Пекин","Азия",39.9,116.4,16],
+["Бангкок","Азия",13.8,100.5,17],
+["Новосибирск","Азия",55,82.9,17.4],
+["Дели","Азия",28.6,77.2,18.5],
+["Екатеринбург","Россия",56.8,60.6,19],
+["Дубай","Азия",25.2,55.3,20],
+["Москва","Европа",55.75,37.6,21],
+["Санкт-Петербург","Европа",59.9,30.3,21.2],
+["Нижний Новгород","Россия",56.3,44,21.3],
+["Казань","Россия",55.8,49.1,21.4],
+["Сочи","Россия",43.6,39.7,21.5],
+["Найроби","Африка",-1.3,36.8,21.6],
+["Каир","Африка",30,31.2,22],
+["Кейптаун","Африка",-33.9,18.4,22.4],
+["Берлин","Европа",52.5,13.4,23],
+["Лондон","Европа",51.5,-.1,24],
+["Рио-де-Жанейро","Южная Америка",-22.9,-43.2,27],
+["Буэнос-Айрес","Южная Америка",-34.6,-58.4,27.4],
+["Станция Беллинсгаузен","Антарктида",-62.2,-58.96,27.8],
+["Нью-Йорк","США",40.7,-74,29,1],
+["Бостон","США",42.36,-71.06,29.15,1],
+["Майами","США",25.8,-80.2,29.3,1],
+["Чикаго","США",41.9,-87.6,30,1],
+["Хьюстон","США",29.76,-95.4,30.2,1],
+["Денвер","США",39.7,-105,31,1],
+["Лос-Анджелес","США",34,-118.2,32,1],
+["Сан-Хосе","США",37.34,-121.9,32.1,1],
+["Сан-Франциско","США",37.77,-122.4,32.2,1],
+["Сиэтл","США",47.6,-122.3,32.4,1],
+["Анкоридж","Аляска",61.2,-149.9,33,1],
+["Гонолулу","Гавайи",21.3,-157.9,34,1],
+["Великий Устюг","снова дома",60.76,46.3,36]];
+const now0=new Date();
+const year=now0.getUTCMonth()===0?now0.getUTCFullYear()-1:now0.getUTCFullYear();
+const base=Date.UTC(year,11,31),at=h=>base+h*36e5;
+const START=S[0][4],END=S[S.length-1][4];
+let demoAt=null,zoomed=false,land=null;
+try{const t=Datamap.prototype.worldTopo;land=topojson.feature(t,t.objects.world).features}catch(e){}
+const fmt=new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+S.slice(1,-1).sort((a,b)=>a[0].localeCompare(b[0],'ru')).forEach(s=>$('city').add(new Option(s[0]+' ('+s[1]+')',s[0])));
+const load=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const save=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+$('city').value=load('town')||'Нью-Йорк';if(!$('city').value)$('city').value='Нью-Йорк';$('name').value=load('name')||'';
+$('city').onchange=()=>{save('town',$('city').value);shown=-1};
+$('name').oninput=()=>save('name',$('name').value);
+$('list').innerHTML=S.map(s=>`<li><span>${s[0]}, ${s[1]}</span><span>${fmt.format(at(s[4]))}</span></li>`).join('');
+$('demo').onclick=()=>{demoAt=demoAt?null:performance.now();$('demo').textContent=demoAt?'Остановить пробный полёт':'Пробный полёт'};
+$('zoom').onclick=()=>{zoomed=!zoomed;$('zoom').textContent=zoomed?'Показать весь мир':'Показать крупно'};
+const wrap=d=>((d+540)%360)-180;
+function pos(h){
+ if(h<=START)return{lat:S[0][2],lon:S[0][3],i:0,km:0};
+ if(h>=END)return{lat:S[0][2],lon:S[0][3],i:S.length,km:0};
+ let i=1;while(S[i][4]<=h)i++;
+ const a=S[i-1],b=S[i],f=(h-a[4])/(b[4]-a[4]),e=f*f*(3-2*f);
+ const r=Math.PI/180,d=6371*Math.acos(Math.min(1,Math.sin(a[2]*r)*Math.sin(b[2]*r)+Math.cos(a[2]*r)*Math.cos(b[2]*r)*Math.cos((b[3]-a[3])*r)));
+ return{lat:a[2]+(b[2]-a[2])*e,lon:wrap(a[3]+wrap(b[3]-a[3])*e),i,km:d/(b[4]-a[4])*6*f*(1-f)};
+}
+const c=$('map'),g=c.getContext('2d');
+function draw(p){
+ const W=c.clientWidth,H=c.clientHeight,dpr=devicePixelRatio||1;
+ if(c.width!==Math.round(W*dpr)){c.width=Math.round(W*dpr);c.height=Math.round(H*dpr)}
+ g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+ const z=zoomed?3:1,X=l=>(l+180)/360*W,Y=l=>(90-l)/180*H;
+ const cx=zoomed?Math.max(W/6,Math.min(W*5/6,X(p.lon))):W/2,cy=zoomed?Math.max(H/6,Math.min(H*5/6,Y(p.lat))):H/2;
+ g.save();g.translate(W/2,H/2);g.scale(z,z);g.translate(-cx,-cy);
+ g.strokeStyle='#ffffff18';g.lineWidth=1/z;g.beginPath();
+ for(let l=-150;l<180;l+=30){g.moveTo(X(l),0);g.lineTo(X(l),H)}
+ for(let l=-60;l<90;l+=30){g.moveTo(0,Y(l));g.lineTo(W,Y(l))}g.stroke();
+ g.fillStyle='#cfe8fa';g.strokeStyle='#6fa3d0';g.lineWidth=.6/z;
+ (land||[]).forEach(f=>{const q=f.geometry;(q.type==='Polygon'?[q.coordinates]:q.coordinates).forEach(poly=>{g.beginPath();poly[0].forEach((v,i)=>i?g.lineTo(X(v[0]),Y(v[1])):g.moveTo(X(v[0]),Y(v[1])));g.fill();g.stroke()})});
+ // пройденный путь
+ g.strokeStyle='#ff4553';g.lineWidth=2.5/z;g.setLineDash([6/z,4/z]);g.beginPath();
+ const path=S.slice(0,p.i).map(s=>[s[3],s[2]]);path.push([p.lon,p.lat]);
+ if(p.i>0)for(let i=1;i<path.length;i++){const a=path[i-1],b=path[i],d=wrap(b[0]-a[0]);
+  for(const k of[-360,0,360]){g.moveTo(X(a[0]+k),Y(a[1]));g.lineTo(X(a[0]+d+k),Y(b[1]))}}
+ g.stroke();g.setLineDash([]);
+ S.forEach((s,i)=>{g.fillStyle=i<p.i?'#ffc93c':'#e0525c';g.beginPath();g.arc(X(s[3]),Y(s[2]),(i<p.i?3.5:2.5)/z,0,7);g.fill()});
+ const x=X(p.lon),y=Y(p.lat),t=performance.now()/1000,k=Math.max(.7,Math.min(1,W/700))/z;
+ g.translate(x,y);g.scale(k,k);
+ g.strokeStyle='#ffd36b';g.lineWidth=2;g.beginPath();g.arc(0,0,47+(t*14)%18,0,7);g.stroke();
+ g.fillStyle='#1d4e9e';g.beginPath();g.arc(0,0,46,0,7);g.fill();g.stroke();
+ troika(t);
+ g.restore();
+}
+function shape(color,pts){g.fillStyle=color;g.beginPath();pts.forEach((v,i)=>i?g.lineTo(v[0],v[1]):g.moveTo(v[0],v[1]));g.closePath();g.fill()}
+function line(color,w,pts){g.strokeStyle=color;g.lineWidth=w;g.lineCap='round';g.beginPath();pts.forEach((v,i)=>i?g.lineTo(v[0],v[1]):g.moveTo(v[0],v[1]));g.stroke()}
+function oval(color,x,y,a,b,r){g.fillStyle=color;g.beginPath();g.ellipse(x,y,a,b,r||0,0,7);g.fill()}
+function horse(x,y,color,phase){
+ const s=Math.sin(phase)*3;g.save();g.translate(x,y);
+ line(color,2.2,[[-5,2],[-9-s,7],[-11-s,11]]);line(color,2.2,[[-3,3],[-4+s,8],[-7+s,11]]);
+ line(color,2.2,[[5,3],[8-s,7],[7-s,12]]);line(color,2.2,[[7,2],[11+s,6],[12+s,11]]);
+ line('#2b1b14',3,[[8,-2],[13,-3+s/2],[15,2]]);
+ oval(color,1,0,9,5);shape(color,[[-7,1],[-11,-10],[-6,-11],[0,-3]]);
+ oval(color,-11,-9,5,2.8,-.5);shape(color,[[-9,-11],[-8,-16],[-6,-11]]);
+ line('#2b1b14',2,[[-7,-12],[-2,-4]]);oval('#000',-11,-10,.8,.8);g.restore();
+}
+function troika(t){
+ const p=t*9;
+ horse(-19,-10,'#e9e4dc',p+2);horse(-27,0,'#8a4b25',p);
+ g.strokeStyle='#ffd36b';g.lineWidth=2;g.beginPath();g.arc(-33,-10,8,Math.PI,0);g.stroke();oval('#ffd36b',-33,-12,1.8,2.2);
+ horse(-18,11,'#c9853f',p+4);
+ line('#ffd36b',1,[[-30,-4],[10,-2]]);line('#ffd36b',1,[[-20,8],[10,-2]]);
+ // мешок и подарки
+ oval('#8b5a2b',33,-4,8,10);
+ [[20,-6,'#35b56a'],[26,-13,'#ffc93c'],[31,1,'#e0525c']].forEach(b=>{g.fillStyle=b[2];g.fillRect(b[0],b[1],9,9);line('#fff',1.2,[[b[0]+4.5,b[1]],[b[0]+4.5,b[1]+9]]);line('#fff',1.2,[[b[0],b[1]+4.5],[b[0]+9,b[1]+4.5]])});
+ // Дед Мороз
+ shape('#e0313d',[[7,6],[11,-9],[18,-9],[22,6]]);oval('#ffd0b0',14,-12,4,4);
+ shape('#fff',[[10,-11],[18,-11],[17,-4],[13,0],[11,-5]]);
+ shape('#e0313d',[[9,-15],[15,-24],[19,-15]]);line('#fff',2.5,[[9,-15],[19,-15]]);oval('#fff',15,-24,2,2);
+ // сани
+ shape('#b81e2b',[[2,-1],[8,6],[30,6],[39,-4],[37,12],[32,16],[8,16]]);
+ line('#ffd36b',1.5,[[8,9],[35,9]]);
+ line('#ffd36b',2.2,[[10,16],[10,21]]);line('#ffd36b',2.2,[[29,16],[29,21]]);
+ line('#ffd36b',2.5,[[40,19],[37,21],[5,21],[0,18],[1,14],[4,15]]);
+}
+const dur=ms=>{const s=Math.floor(ms/1000),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return(d?d+' дн ':'')+(h?h+' ч ':'')+m+' мин'+(d?'':' '+s%60+' с')};
+let last=0,shown=-1;
+function tick(ts){
+ requestAnimationFrame(tick);if(ts-last<50)return;last=ts;
+ let now=Date.now();
+ if(demoAt){const f=(performance.now()-demoAt)/90000;if(f>=1)$('demo').onclick();else now=at(START+f*(END-START))}
+ const h=(now-base)/36e5,p=pos(h),me=S.find(s=>s[0]===$('city').value),kid=$('name').value.trim();
+ const flying=h>START&&h<END,next=S[Math.min(p.i,S.length-1)];
+ let msg;
+ if(h<=START)msg=`Дед Мороз в Великом Устюге готовит подарки и грузит их в сани. Вылет через ${dur(at(START)-now)}`;
+ else if(!flying)msg='Все подарки доставлены! Дед Мороз дома, пьёт чай со Снегурочкой. С Новым годом!';
+ else if(h>=me[4]&&h<me[4]+.25)msg=`Дед Мороз сейчас в городе ${me[0]}! ${kid?kid+', пора':'Пора'} спать!`;
+ else msg=`Летит дальше: ${next[0]} (${next[1]})`;
+ if(demoAt)msg='Пробный полёт. '+msg;
+ if($('status').textContent!==msg)$('status').textContent=msg;
+ const done=Math.max(0,Math.min(1,(h-START)/(34-START)));
+ $('gifts').textContent=Math.floor(done*14e6).toLocaleString('ru-RU');
+ $('speed').textContent=Math.round(p.km).toLocaleString('ru-RU')+' км/ч';
+ $('over').textContent=!flying?'Великий Устюг':Math.abs(wrap(next[3]-p.lon))<4&&Math.abs(next[2]-p.lat)<4?next[0]:p.lat<-60?'Антарктидой':'пути: '+next[1];
+ $('eta').textContent=h<me[4]?dur(at(me[4])-now):'уже был! 🎄';
+ if(shown!==p.i){shown=p.i;[...$('list').children].forEach((li,i)=>{li.className=i<p.i?'done':i===p.i?'next':'';if(S[i]===me)li.classList.add('mine')})}
+ draw(p);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
