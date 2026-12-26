@@ -201,6 +201,7 @@ function tick(ts){
  if(shown!==p.i){shown=p.i;[...$('list').children].forEach((li,i)=>{li.className=i<p.i?'done':i===p.i?'next':'';if(S[i]===me)li.classList.add('mine')})}
  draw(p);
 }
+$('demo').hidden=location.hash!=='#test';
 requestAnimationFrame(tick);
 </script>
 </body>
