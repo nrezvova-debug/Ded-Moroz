@@ -43,7 +43,7 @@ h2{font:400 26px "Ruslan Display",serif;margin:22px 0 4px;text-align:center}
 <div class="row">
 <div class="box">Подарков доставлено<b id="gifts"></b></div>
 <div class="box">Скорость тройки<b id="speed"></b></div>
-<div class="box">Сейчас над<b id="over"></b></div>
+<div class="box"><span id="overLabel">Сейчас над:</span><b id="over"></b></div>
 <div class="box">До моего города<b id="eta"></b></div>
 </div>
 <h2>Маршрут</h2>
@@ -127,12 +127,22 @@ function draw(p){
  g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
  const z=zoomed?3:1,X=l=>(l+180)/360*W,Y=l=>(90-l)/180*H;
  const cx=zoomed?Math.max(W/6,Math.min(W*5/6,X(p.lon))):W/2,cy=zoomed?Math.max(H/6,Math.min(H*5/6,Y(p.lat))):H/2;
+ const sea=g.createRadialGradient(W/2,H/2,0,W/2,H/2,W*.6);
+ sea.addColorStop(0,'#1f5aa8');sea.addColorStop(1,'#08183d');g.fillStyle=sea;g.fillRect(0,0,W,H);
  g.save();g.translate(W/2,H/2);g.scale(z,z);g.translate(-cx,-cy);
  g.strokeStyle='#ffffff18';g.lineWidth=1/z;g.beginPath();
  for(let l=-150;l<180;l+=30){g.moveTo(X(l),0);g.lineTo(X(l),H)}
  for(let l=-60;l<90;l+=30){g.moveTo(0,Y(l));g.lineTo(W,Y(l))}g.stroke();
- g.fillStyle='#cfe8fa';g.strokeStyle='#6fa3d0';g.lineWidth=.6/z;
- (land||[]).forEach(f=>{const q=f.geometry;(q.type==='Polygon'?[q.coordinates]:q.coordinates).forEach(poly=>{g.beginPath();poly[0].forEach((v,i)=>i?g.lineTo(X(v[0]),Y(v[1])):g.moveTo(X(v[0]),Y(v[1])));g.fill();g.stroke()})});
+ const snow=g.createLinearGradient(0,0,0,H);
+ [[0,'#ffffff'],[.3,'#e3f4ff'],[.5,'#bfe6d8'],[.7,'#e3f4ff'],[1,'#ffffff']].forEach(s=>snow.addColorStop(...s));
+ g.fillStyle=snow;g.strokeStyle='#5f9bd1';g.lineWidth=.7/z;g.lineJoin='round';
+ (land||[]).forEach(f=>{const q=f.geometry;(q.type==='Polygon'?[q.coordinates]:q.coordinates).forEach(poly=>{
+  // убираем скачок через 180-й меридиан, из-за него появлялась полоса
+  let prev=null;const ring=poly[0].map(v=>{let l=v[0];if(prev!==null&&f.id!=='ATA')l=prev+wrap(l-prev);prev=l;return[l,v[1]]});
+  for(const k of[-360,0,360]){g.beginPath();ring.forEach((v,i)=>i?g.lineTo(X(v[0]+k),Y(v[1])):g.moveTo(X(v[0]+k),Y(v[1])));g.fill();g.stroke()}
+ })});
+ g.fillStyle='#c4151f';g.strokeStyle='#fff';g.lineWidth=3.5/Math.sqrt(z)/z*1.5;g.textAlign='center';g.font=`800 ${Math.max(9,W/62)/Math.sqrt(z)}px Nunito,sans-serif`;
+ [['Северная Америка',-102,50],['Южная Америка',-60,-12],['Африка',20,8],['Европа',18,54],['Азия',95,45],['Австралия',134,-24],['Антарктида',20,-80]].forEach(n=>{g.strokeText(n[0],X(n[1]),Y(n[2]));g.fillText(n[0],X(n[1]),Y(n[2]))});
  // пройденный путь
  g.strokeStyle='#ff4553';g.lineWidth=2.5/z;g.setLineDash([6/z,4/z]);g.beginPath();
  const path=S.slice(0,p.i).map(s=>[s[3],s[2]]);path.push([p.lon,p.lat]);
@@ -146,6 +156,8 @@ function draw(p){
  g.fillStyle='#1d4e9e';g.beginPath();g.arc(0,0,46,0,7);g.fill();g.stroke();
  troika(t);
  g.restore();
+ g.fillStyle='#ffffffb0';const s=performance.now()/1000;
+ for(let i=0;i<45;i++){g.beginPath();g.arc((i*97.3+Math.sin(s+i)*8+W)%W,(i*53.7+s*(9+i%5*4))%H,.7+i%3*.6,0,7);g.fill()}
 }
 function shape(color,pts){g.fillStyle=color;g.beginPath();pts.forEach((v,i)=>i?g.lineTo(v[0],v[1]):g.moveTo(v[0],v[1]));g.closePath();g.fill()}
 function line(color,w,pts){g.strokeStyle=color;g.lineWidth=w;g.lineCap='round';g.beginPath();pts.forEach((v,i)=>i?g.lineTo(v[0],v[1]):g.moveTo(v[0],v[1]));g.stroke()}
@@ -196,7 +208,10 @@ function tick(ts){
  const done=Math.max(0,Math.min(1,(h-START)/(34-START)));
  $('gifts').textContent=Math.floor(done*14e6).toLocaleString('ru-RU');
  $('speed').textContent=Math.round(p.km).toLocaleString('ru-RU')+' км/ч';
- $('over').textContent=!flying?'Великий Устюг':Math.abs(wrap(next[3]-p.lon))<4&&Math.abs(next[2]-p.lat)<4?next[0]:p.lat<-60?'Антарктидой':'пути: '+next[1];
+ const near=s=>Math.abs(wrap(s[3]-p.lon))<2.5&&Math.abs(s[2]-p.lat)<2.5;
+ const city=flying?[S[p.i-1],next].find(near):S[0];
+ $('overLabel').textContent=city?'Сейчас над:':'На пути в:';
+ $('over').textContent=(city||next)[0];
  $('eta').textContent=h<me[4]?dur(at(me[4])-now):'уже был! 🎄';
  if(shown!==p.i){shown=p.i;[...$('list').children].forEach((li,i)=>{li.className=i<p.i?'done':i===p.i?'next':'';if(S[i]===me)li.classList.add('mine')})}
  draw(p);
